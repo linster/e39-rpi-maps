@@ -1,23 +1,29 @@
 {
   "repo": "linster/e39-rpi-maps",
-  "tag": "map-ottawa-20261116T150536Z",
-  "built_at": "2026-11-16T15:05:36Z",
+  "tag": "map-ottawa-20261206T205605Z",
+  "built_at": "2026-12-06T20:56:05Z",
   "region": "Ottawa +530 km (London ON - Quebec City), Canada",
   "region_label": "Ottawa",
   "region_slug": "ottawa",
   "timezone": "America/Toronto",
-  "poi_count": 55899,
+  "poi_count": 55921,
   "valhalla_version": "3.9.1",
+  "libpostal_data_version": "v1.0.0",
   "files": {
     "database": {
       "name": "e39maps-osm.sqlite",
-      "size": 140230656,
-      "sha256": "5122d71d35901f3db55793c8833b2cae2d3beb468793d8a204612bedd6ef72ab"
+      "size": 140902400,
+      "sha256": "de36661565e50a97d6e10cb8618505d3f7acebbcf6309603e3b8ae4e8a6903cd"
     },
     "routing": {
       "name": "e39maps-osm.routing.tar",
-      "size": 624926720,
-      "sha256": "67cd8da8e2949fb16b6201d2ee9312489157d281cec3732c67fb1ed31449b3c2"
+      "size": 625131520,
+      "sha256": "efc28399f961495e0c39f37ee349571dedf210545d835d25caf9b27fca500072"
+    },
+    "libpostal": {
+      "name": "e39maps-osm.libpostal.tar.gz",
+      "size": 10190140,
+      "sha256": "d2ec50587bf3a7e46e18e5dcde32419134266f90774e3956f2c2f90d818ff9a1"
     },
     "tiles-01": {
       "name": "e39maps-osm.tiles-01.mbtiles",
