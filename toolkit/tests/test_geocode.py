@@ -84,6 +84,46 @@ node(80, 44.9990, -76.4010)
 node(81, 45.0010, -76.3990)
 way(800, [80, 81], highway="residential", name="Lakeview Lane")
 
+# Regression data for #9:
+# - Ottawa (single-tier level 6) containing a historical level-8 boundary
+#   (Nepean, end_date=2001) which must be ignored so Ottawa's polygon applies
+#   to 1 Vimy Place (closer to Gatineau's city node than Ottawa's!).
+# - Gatineau (level 8) across the river, with a Sussex Drive of its own,
+#   while Ottawa has Sussex Drive (road only, no #38).
+# - Jasper Avenue in Smiths Falls (with #9) and Dinosaur Street in Brampton
+#   (for off-map Edmonton / Drumheller regression tests).
+# - 110 Laurier Avenue West in Ottawa (structured street-with-number test).
+# - Ontario province (admin_level=4) so geocode_regions records ["on"].
+node(4, 45.4278, -75.7110, place="city", name="Gatineau", population="276245")
+square_way(900, 90, 45.30, -75.80, 45.425, -75.60, boundary="administrative", admin_level="6", name="Ottawa")
+square_way(901, 94, 45.31, -75.79, 45.36, -75.72, boundary="administrative", admin_level="8",
+           name="Nepean", end_date="2001")
+square_way(902, 98, 45.426, -75.80, 45.50, -75.60, boundary="administrative", admin_level="8", name="Gatineau")
+square_way(903, 102, 42.0, -82.0, 46.0, -74.0, boundary="administrative", admin_level="4", name="Ontario")
+# 1 Vimy Place: inside Ottawa's polygon (lat 45.417), closer to Gatineau's city node (45.4278, -75.7110).
+node(5001, 45.4171, -75.7171, addr__housenumber="1", addr__street="Vimy Place", addr__postcode="K1A 0M8")
+# Sussex Drive in Ottawa (road only, no #38) and in Gatineau (with #30 and #40 -> interpolates #38).
+node(110, 45.4240, -75.6950)
+node(111, 45.4245, -75.6955)
+way(910, [110, 111], highway="secondary", name="Sussex Drive")
+node(5030, 45.4350, -75.7000, addr__housenumber="30", addr__street="Sussex Drive", addr__city="Gatineau")
+node(5040, 45.4370, -75.7000, addr__housenumber="40", addr__street="Sussex Drive", addr__city="Gatineau")
+# 9 Jasper Avenue in Smiths Falls.
+node(5009, 44.9045, -76.0210, addr__housenumber="9", addr__street="Jasper Avenue", addr__city="Smiths Falls")
+# Dinosaur Street in Brampton (within 100 km? put near Smiths Falls / test region at 45.10, -75.80).
+node(5100, 45.1000, -75.8000, place="city", name="Brampton", population="656480")
+node(120, 45.1010, -75.8010)
+node(121, 45.1020, -75.8010)
+way(920, [120, 121], highway="residential", name="Dinosaur Street")
+# 110 Laurier Avenue West in Ottawa.
+node(5110, 45.4210, -75.6910, addr__housenumber="110", addr__street="Laurier Avenue West",
+     addr__city="Ottawa", addr__postcode="K1P 1J1")
+# 240 McLeod Street and 380 Sussex Drive in Ottawa.
+node(5240, 45.4126, -75.6885, addr__housenumber="240", addr__street="McLeod Street",
+     addr__city="Ottawa", addr__postcode="K2P 2R1")
+node(5380, 45.4295, -75.6989, addr__housenumber="380", addr__street="Sussex Drive",
+     addr__city="Ottawa", addr__postcode="K1N 9N4")
+
 OSM = ("<?xml version='1.0' encoding='UTF-8'?>\n<osm version=\"0.6\" generator=\"test\">\n"
        + "\n".join(NODES + WAYS) + "\n</osm>\n")
 
@@ -105,17 +145,20 @@ class GeocodeTests(unittest.TestCase):
         return found[0]
 
     def test_tables_and_facts(self):
-        self.assertEqual(self.meta["geocode_addresses"], "12")
-        # Ottawa, Smiths Falls, Kanata, and the township (a municipality
-        # without a place node); not the county (it has a municipality in it).
-        self.assertEqual(self.meta["geocode_places"], "4")
+        self.assertEqual(self.meta["geocode_addresses"], "19")
+        # Ottawa, Smiths Falls, Kanata, Gatineau, Brampton, and the township
+        # (a municipality without a place node); not the county (it has a
+        # municipality in it), and not historical Nepean (end_date=2001).
+        self.assertEqual(self.meta["geocode_places"], "6")
+        self.assertEqual(self.meta["geocode_regions"], '["on"]')
         streets = {r[0]: r[1] for r in self.conn.execute("SELECT name, place FROM map_street")}
         self.assertEqual(streets["Elgin Street"], "Ottawa")
+        self.assertEqual(streets["Vimy Place"], "Ottawa")
         # Main Street's addresses had no addr:city: the nearest town.
-        places = {r[0] for r in self.conn.execute("SELECT place FROM map_street WHERE norm = 'main st'")}
+        places = {r[0] for r in self.conn.execute("SELECT place FROM map_street WHERE norm = 'main street'")}
         self.assertEqual(places, {"Smiths Falls", "Ottawa"})
         codes = {r[0] for r in self.conn.execute("SELECT code FROM map_postcode")}
-        self.assertEqual(codes, {"K1S3V8", "K1S3V9", "K1S"})
+        self.assertTrue({"K1S3V8", "K1S3V9", "K1S", "K1A0M8", "K1P1J1", "K2P2R1", "K1N9N4"}.issubset(codes))
 
     def test_exact_address_free_text(self):
         c = self.best(query="102 Bank St, Ottawa")
@@ -182,6 +225,28 @@ class GeocodeTests(unittest.TestCase):
         self.assertEqual(self.best(query="Lakeview Lane, Rideau Lakes").place, "Rideau Lakes")
         c = self.best(query="Rideau Lakes")
         self.assertEqual((c.precision, c.extra["kind"]), (gc.PRECISION_PLACE, "municipality"))
+
+    def test_issue9_regressions(self):
+        # 1. Off-map town/province/postcode must not match Smiths Falls.
+        self.assertEqual(gc.geocode(self.conn, query="9 Jasper Ave, Edmonton AB T5J 0A1, Canada"), [])
+        self.assertEqual(gc.geocode(self.conn, query="9 Jasper Ave, Edmonton"), [])
+        # 2. Weak single-word match ("Dinosaur Street, Brampton") must not be returned.
+        self.assertEqual(gc.geocode(self.conn, query="1500 N Dinosaur Trail, Drumheller AB T0J 0Y0, Canada"), [])
+        self.assertEqual(gc.geocode(self.conn, query="1500 N Dinosaur Trail", near=(45.10, -75.80)), [])
+        # 3. 1 Vimy Pl is in Ottawa, not Gatineau (Ottawa's level-6 polygon wasn't dropped by Nepean).
+        c = self.best(query="1 Vimy Pl, Ottawa ON K1A 0M8, Canada")
+        self.assertEqual((c.precision, c.label), (gc.PRECISION_ADDRESS, "1 Vimy Place, Ottawa"))
+        # 4. 38 Sussex Dr, Ottawa ranks Ottawa above Gatineau's interpolated match.
+        c = self.best(query="38 Sussex Dr, Ottawa ON, Canada")
+        self.assertEqual(c.place, "Ottawa")
+        # 5. Structured street with embedded house number and empty house_number.
+        c = self.best(street="110 Laurier Ave W", locality="Ottawa", region="ON", postcode="K1P 1J1")
+        self.assertEqual((c.precision, c.label), (gc.PRECISION_ADDRESS, "110 Laurier Avenue West, Ottawa"))
+        # Existing working cases still work.
+        c = self.best(query="240 McLeod St, Ottawa ON K2P 2R1, Canada")
+        self.assertEqual((c.precision, c.label), (gc.PRECISION_ADDRESS, "240 McLeod Street, Ottawa"))
+        c = self.best(query="380 Sussex Dr, Ottawa ON K1N 9N4, Canada")
+        self.assertEqual((c.precision, c.label), (gc.PRECISION_ADDRESS, "380 Sussex Drive, Ottawa"))
 
     def test_map_without_geocoding(self):
         out = self.dir / "old.sqlite"

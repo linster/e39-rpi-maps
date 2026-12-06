@@ -118,14 +118,14 @@ class AddressNormalizingTests(SimpleTestCase):
     def test_streets_compare_equal(self):
         from mapdata.addresses import normalize_street as n
 
-        self.assertEqual(n("St. Laurent Blvd"), "saint laurent blvd")
-        self.assertEqual(n("Boulevard Saint-Laurent"), "blvd saint laurent")
+        self.assertEqual(n("St. Laurent Blvd"), "saint laurent boulevard")
+        self.assertEqual(n("Boulevard Saint-Laurent"), "boulevard saint laurent")
         self.assertEqual(n("Bank Street"), n("bank st."))
         self.assertEqual(n("Rue de la Montagne"), "rue montagne")
-        self.assertEqual(n("Chemin Ste-Foy"), "ch sainte foy")
+        self.assertEqual(n("Chemin Ste-Foy"), "chemin sainte foy")
         self.assertEqual(n("King St W"), n("King Street West"))
         self.assertEqual(n("Rideau Ave"), n("Rideau Avenue"))
-        self.assertEqual(n("Montée Saint-François"), "mtee saint francois")
+        self.assertEqual(n("Montée Saint-François"), "montee saint francois")
         # A street called just "North": not a direction.
         self.assertEqual(n("North"), "north")
 
@@ -152,15 +152,54 @@ class AddressNormalizingTests(SimpleTestCase):
         self.assertIsNone(h("61355512345678"))     # a phone number, not a house number
 
     def test_parse(self):
-        from mapdata.addresses import parse
+        from mapdata.addresses import parse, split_street_number
 
         self.assertEqual(parse("123 Bank St, Ottawa, ON K1P 1J1"),
-                         {"postcode": "K1P1J1", "number": "123", "street": "Bank St", "locality": "ottawa"})
+                         {"postcode": "K1P1J1", "number": "123", "street": "Bank St",
+                          "locality": "ottawa", "region": "on"})
         self.assertEqual(parse("123, rue Principale, Gatineau (QC)"),
-                         {"number": "123", "street": "rue Principale", "locality": "gatineau"})
+                         {"number": "123", "street": "rue Principale",
+                          "locality": "gatineau", "region": "qc"})
         self.assertEqual(parse("12A Elm Cres"), {"number": "12A", "street": "Elm Cres"})
         self.assertEqual(parse("Bank St 123"), {"street": "Bank St", "number": "123"})
         self.assertEqual(parse("1 Main St, Massena, NY 13662"),
-                         {"postcode": "13662", "number": "1", "street": "Main St", "locality": "massena"})
+                         {"postcode": "13662", "number": "1", "street": "Main St",
+                          "locality": "massena", "region": "ny"})
+        self.assertEqual(parse("9 Jasper Ave, Edmonton AB T5J 0A1, Canada"),
+                         {"postcode": "T5J0A1", "number": "9", "street": "Jasper Ave",
+                          "locality": "edmonton", "region": "ab", "country": "ca"})
+        self.assertEqual(parse("Canadian War Museum, 1 Vimy Pl, Ottawa ON K1A 0M8, Canada"),
+                         {"postcode": "K1A0M8", "number": "1", "street": "Vimy Pl",
+                          "locality": "ottawa", "region": "on", "country": "ca"})
+        self.assertEqual(parse("110 Laurier Ave W, Suite 200, Ottawa ON K1P 1J1"),
+                         {"postcode": "K1P1J1", "number": "110", "street": "Laurier Ave W",
+                          "locality": "ottawa", "region": "on"})
+        self.assertEqual(parse("240 McLeod St\nOttawa ON K2P 2R1\nCanada"),
+                         {"postcode": "K2P2R1", "number": "240", "street": "McLeod St",
+                          "locality": "ottawa", "region": "on", "country": "ca"})
+        self.assertEqual(parse("100 Grande Allée, Québec, QC"),
+                         {"number": "100", "street": "Grande Allée",
+                          "locality": "quebec", "region": "qc"})
         self.assertEqual(parse("K1P"), {"postcode": "K1P"})
         self.assertEqual(parse("Ottawa"), {"street": "Ottawa"})
+        self.assertEqual(split_street_number("110 Laurier Ave W"), ("110", "Laurier Ave W"))
+        self.assertEqual(split_street_number("Apt 4B, 110 Laurier Ave W"), ("110", "Laurier Ave W"))
+        self.assertEqual(split_street_number("1500 N Dinosaur Trail"), ("1500", "N Dinosaur Trail"))
+
+
+class LibpostalBindingTests(SimpleTestCase):
+    """mapdata.libpostal: archive unpacking and graceful fallback."""
+
+    def test_has_data_and_missing_dir(self):
+        import tempfile
+        from pathlib import Path
+
+        from mapdata import libpostal
+
+        with tempfile.TemporaryDirectory() as tmp:
+            self.assertFalse(libpostal.has_data(tmp))
+            d = Path(tmp) / "address_expansions"
+            d.mkdir()
+            (d / "address_dictionary.dat").write_bytes(b"stub")
+            self.assertTrue(libpostal.has_data(tmp))
+            self.assertFalse(libpostal.configure(data_dir=Path(tmp) / "nonexistent"))

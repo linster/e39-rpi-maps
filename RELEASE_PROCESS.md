@@ -12,6 +12,7 @@ A published map is a **GitHub release** of this repository. Its assets:
 | --- | --- |
 | `e39maps-osm.sqlite` | the map database (POIs and facts about the map) |
 | `e39maps-osm.routing.tar` | its Valhalla routing tiles |
+| `e39maps-osm.libpostal.tar.gz` | its libpostal base dictionary data (~10 MB, for address normalization) |
 | `e39maps-osm.tiles-NN.mbtiles` | its offline map tiles, if rendered (each under GitHub's 2 GiB asset limit) |
 | `ATTRIBUTION.txt` | the OpenStreetMap licence notice |
 | `map-release.json` | the release's manifest: every file's name, size and SHA-256 |

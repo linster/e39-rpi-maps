@@ -23,6 +23,7 @@ OSM's addr:interpolation lines aren't stored: the lookup interpolates between
 the known numbers of a street instead.
 """
 
+import json
 import math
 import time
 from collections import defaultdict
@@ -31,6 +32,7 @@ import osmium
 from osmium.filter import KeyFilter
 
 from mapdata import addresses as norm
+from mapdata import libpostal
 
 from .build import area_point
 
@@ -156,8 +158,18 @@ def extract(conn, region, extract_paths, log=print, cancelled=lambda: False):
 
     circle = make_circle(region.center_lat, region.center_lon, region.radius_km)
     municipalities = []
+    region_codes = set()
+    addr_region_counts = defaultdict(int)
     places = {}
     addr_rows, road_rows = [], []
+    street_norm_cache = {}
+
+    def norm_street(name):
+        res = street_norm_cache.get(name)
+        if res is None:
+            res = norm.normalize_street(name)
+            street_norm_cache[name] = res
+        return res
 
     def flush():
         conn.executemany("INSERT INTO raw_address VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", addr_rows)
@@ -170,17 +182,20 @@ def extract(conn, region, extract_paths, log=print, cancelled=lambda: False):
         key = norm.house_number_key(tags.get("addr:housenumber"))
         if not street or key is None or not region.contains(*point):
             return
-        street_norm = norm.normalize_street(street)
+        street_norm = norm_street(street)
         if not street_norm:
             return
         city = norm.clean_place(tags.get("addr:city") or "")
         city_norm = norm.normalize_place(city) if city else None
+        reg = norm.normalize_region(tags.get("addr:province") or tags.get("addr:state") or "")
+        if reg:
+            addr_region_counts[reg] += 1
         addr_rows.append((street_norm, street, key[0], key[1], city_norm or None, city if city_norm else None,
                           round(point[0], 6), round(point[1], 6), norm.normalize_postcode(tags.get("addr:postcode")),
                           cell_of(*point)))
 
     for path in extract_paths:
-        log(f"Addresses: reading {path.name}...")
+        log(f"Addresses: reading {path.name} (normalizer: {'libpostal' if libpostal.available() else 'built-in'})...")
         processor = (osmium.FileProcessor(str(path))
                      .with_areas(KeyFilter("addr:housenumber", "boundary"))
                      .with_filter(KeyFilter("addr:housenumber", "highway", "place", "boundary")))
@@ -200,11 +215,18 @@ def extract(conn, region, extract_paths, log=print, cancelled=lambda: False):
                     places[(obj.id)] = (norm.clean_place(tags["name"]), norm.normalize_place(tags["name"]), kind,
                                         point[0], point[1], pop[0] if pop else 0)
             elif obj.is_area():
-                if tags.get("boundary") == "administrative" and tags.get("admin_level") in ("6", "8") \
-                        and tags.get("name"):
-                    geom = _area_geometry(obj)
-                    if geom is not None and geom.intersects(circle):
-                        municipalities.append((int(tags["admin_level"]), norm.clean_place(tags["name"]), geom))
+                if tags.get("boundary") == "administrative" and not tags.get("end_date") and tags.get("name"):
+                    level = tags.get("admin_level")
+                    if level in ("6", "8"):
+                        geom = _area_geometry(obj)
+                        if geom is not None and geom.intersects(circle):
+                            municipalities.append((int(level), norm.clean_place(tags["name"]), geom))
+                    elif level == "4":
+                        reg = norm.normalize_region(tags.get("name")) or norm.normalize_region(tags.get("name:en") or "")
+                        if reg:
+                            geom = _area_geometry(obj)
+                            if geom is not None and geom.intersects(circle):
+                                region_codes.add(reg)
                 if "addr:housenumber" in tags:
                     point = area_point(obj)
                     if point:
@@ -216,7 +238,7 @@ def extract(conn, region, extract_paths, log=print, cancelled=lambda: False):
                         add_address(tags, point)
                 if tags.get("highway") in ROAD_KINDS and tags.get("name"):
                     point = _way_middle(obj)
-                    road_norm = norm.normalize_street(tags["name"])
+                    road_norm = norm_street(tags["name"])
                     if point and road_norm and region.contains(*point):
                         road_rows.append((road_norm, tags["name"], None, None, round(point[0], 6), round(point[1], 6),
                                           cell_of(*point)))
@@ -304,13 +326,20 @@ def extract(conn, region, extract_paths, log=print, cancelled=lambda: False):
         DROP TABLE raw_address; DROP TABLE raw_road; DROP TABLE member; DROP TABLE street_key;
     """)
     conn.commit()
+    for reg, n in addr_region_counts.items():
+        if n >= 50:
+            region_codes.add(reg)
     counts = {
         "geocode_addresses": conn.execute("SELECT count(*) FROM map_address").fetchone()[0],
         "geocode_streets": len(streets),
         "geocode_postcodes": conn.execute("SELECT count(*) FROM map_postcode").fetchone()[0],
         "geocode_places": len(places),
     }
+    facts = {k: str(v) for k, v in counts.items()}
+    if region_codes:
+        facts["geocode_regions"] = json.dumps(sorted(region_codes))
     log(f"Addresses: {counts['geocode_addresses']} addresses on {counts['geocode_streets']} streets, "
-        f"{counts['geocode_postcodes']} postal codes, {counts['geocode_places']} places "
-        f"({time.monotonic() - started:.0f} s)")
-    return {k: str(v) for k, v in counts.items()}
+        f"{counts['geocode_postcodes']} postal codes, {counts['geocode_places']} places"
+        + (f", regions {sorted(region_codes)}" if region_codes else "")
+        + f" ({time.monotonic() - started:.0f} s)")
+    return facts

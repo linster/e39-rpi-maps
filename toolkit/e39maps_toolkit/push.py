@@ -159,7 +159,7 @@ def update_image(db_path, yocto_dir, machine, build=True, log=print):
     # database; files of an older map are removed. The data recipe installs
     # the database as DB_NAME, so its companions are named after that.
     wanted = {c.name for c, _p in pairs}
-    for pattern in ("*.routing.tar", "*.tiles-*.mbtiles"):
+    for pattern in ("*.routing.tar", "*.libpostal.tar.gz", "*.tiles-*.mbtiles"):
         for old in data_dir.glob(pattern):
             if old.name not in wanted:
                 old.unlink()

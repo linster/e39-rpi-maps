@@ -17,7 +17,8 @@ dependencies, data files), update this file **and** the recipes.
 | Django stack (meta-python) | Django 5.0.11, asgiref 3.8.1, sqlparse 0.4.4, WhiteNoise 6.6.0, gunicorn 21.2.0; `src/requirements/` pins the same |
 | gRPC (meta-python) | grpcio 1.62.2, protobuf 4.25.3; the generated code in `src/e39maps_api` must come from `grpcio-tools` 1.62.2 (`src/requirements/dev.txt`) |
 | Routing | Valhalla 3.9.1 (`python3-valhalla`, a recipe in meta-e39rpi-maps: library + Python module, no data tools); pyvalhalla 3.9.1 on the laptop (`src/requirements/base.txt`, the toolkit). Routing tiles only load with the Valhalla version that built them: change all three together |
-| Extra stdlib packages | `python3-sqlite3`, `python3-zoneinfo`, `python3-statistics`, `tzdata-core` (UTC only) |
+| Address normalization | `libpostal` 1.1.4 shared library (`libpostal` recipe in meta-e39rpi-maps, called via `ctypes` with `python3-ctypes`; no parser or language classifier models); its base dictionary data (`e39maps-libpostal.tar.gz`, ~10 MB compressed / ~25 MB unpacked) travels with each map release |
+| Extra stdlib packages | `python3-sqlite3`, `python3-zoneinfo`, `python3-statistics`, `python3-ctypes`, `tzdata-core` (UTC only) |
 | Not available | pip/venv on the device, GDAL (GeoDjango), PostGIS |
 
 New Python dependencies need a recipe (meta-python or our layer) and an
@@ -49,6 +50,7 @@ Environment on the device (`/etc/default/e39maps`):
 | `DJANGO_GRPC_BIND` | `0.0.0.0:50051` (default) |
 | `DJANGO_ROUTING_TILES_PATH` | `/usr/share/e39rpi-maps/data/e39maps-routing.tar` |
 | `DJANGO_ROUTING_CACHE_MB` | `64` |
+| `DJANGO_LIBPOSTAL_DATA_DIR` | `/usr/share/e39rpi-maps/data/libpostal` (unpacked from `e39maps-libpostal.tar.gz` by `e39maps-data` / `e39maps-mapdb`) |
 | `DJANGO_TILE_CACHE_DIR` | `/var/lib/e39maps/tiles` (writable; grows with the tiles viewed) |
 | `DJANGO_TILE_UPSTREAM_URL` | default (tile.openstreetmap.org; needs HTTPS: ca-certificates) |
 

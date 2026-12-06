@@ -450,11 +450,13 @@ def fill_geocoding(connection):
             c.execute(statement)
         c.execute("INSERT INTO map_place (name, norm, kind, latitude, longitude, population) "
                   "VALUES ('Ottawa', 'ottawa', 'city', 45.4215, -75.6972, 1017449)")
-        c.execute("INSERT INTO map_street VALUES (1, 'Bank Street', 'bank st', 'Ottawa', 'ottawa', 45.401, -75.698, 2)")
+        c.execute("INSERT INTO map_street VALUES (1, 'Bank Street', 'bank street', 'Ottawa', 'ottawa', 45.401, -75.698, 2)")
+        c.execute("INSERT INTO map_street VALUES (2, 'Laurier Avenue West', 'laurier avenue west', 'Ottawa', 'ottawa', 45.421, -75.691, 1)")
         c.execute("INSERT INTO map_street_fts (map_street_fts) VALUES ('rebuild')")
         c.execute("INSERT INTO map_address VALUES (1, 100, '100', 45400000, -75698200, 'K1S3V8'), "
-                  "(1, 110, '110', 45405000, -75698200, 'K1S3V8')")
-        c.execute("INSERT INTO map_postcode VALUES ('K1S3V8', 45.4025, -75.6982, 2)")
+                  "(1, 110, '110', 45405000, -75698200, 'K1S3V8'), "
+                  "(2, 110, '110', 45421000, -75691000, 'K1P1J1')")
+        c.execute("INSERT INTO map_postcode VALUES ('K1S3V8', 45.4025, -75.6982, 2), ('K1P1J1', 45.421, -75.691, 1)")
 
 
 def drop_geocoding(connection):
@@ -499,6 +501,17 @@ class GeocodeTests(GrpcTestCase):
         best = self.geocode(address=address, near=latlng(45.4, -75.7), limit=3)[0]
         self.assertEqual(best.precision, geocode_pb2.GEOCODE_PRECISION_INTERPOLATED)
         self.assertAlmostEqual(best.location.latitude, 45.402, places=5)
+
+    def test_structured_address_with_number_in_street(self):
+        # Regression (#9): structured street holding the house number, empty house_number.
+        address = geocode_pb2.StructuredAddress(street="110 Laurier Ave W", locality="Ottawa",
+                                                region="ON", postal_code="K1P 1J1", country="Canada")
+        best = self.geocode(address=address)[0]
+        self.assertEqual(best.precision, geocode_pb2.GEOCODE_PRECISION_ADDRESS)
+        self.assertEqual(best.label, "110 Laurier Avenue West, Ottawa")
+
+    def test_off_map_city_returns_no_match(self):
+        self.assertEqual(list(self.geocode(query="110 Bank St, Edmonton AB T5J 0A1, Canada")), [])
 
     def test_postcode_and_no_match(self):
         self.assertEqual(self.geocode(query="K1S 3V8")[0].precision, geocode_pb2.GEOCODE_PRECISION_POSTCODE)

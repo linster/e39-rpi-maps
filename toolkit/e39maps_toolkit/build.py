@@ -99,11 +99,11 @@ def _place(src, dest):
     os.replace(tmp, dest)
 
 
-def place_companions(out_path, routing, raster_files, raster_info=None, log=print):
-    """Put the routing tiles and the raster tile files beside the database
-    (schema.routing_name_for / tiles_name_for), remove ones from an earlier
-    build that this one doesn't have, and return their facts for
-    e39maps_meta."""
+def place_companions(out_path, routing, raster_files, raster_info=None, log=print, libpostal=None):
+    """Put the routing tiles, libpostal base data archive and raster tile files
+    beside the database (schema.routing_name_for / libpostal_name_for /
+    tiles_name_for), remove ones from an earlier build that this one doesn't
+    have, and return their facts for e39maps_meta."""
     facts = {}
     routing_dest = out_path.with_name(schema.routing_name_for(out_path.name))
     if routing is None:
@@ -117,6 +117,20 @@ def place_companions(out_path, routing, raster_files, raster_info=None, log=prin
             "routing_size": str(routing_dest.stat().st_size),
             "routing_sha256": schema.sha256_file(routing_dest),
             "valhalla_version": version,
+        })
+
+    lp_dest = out_path.with_name(schema.libpostal_name_for(out_path.name))
+    if libpostal is None:
+        lp_dest.unlink(missing_ok=True)
+    else:
+        lp_archive, lp_version = libpostal
+        _place(lp_archive, lp_dest)
+        log(f"Libpostal base data: {lp_dest.name}; checksumming...")
+        facts.update({
+            "libpostal_file": lp_dest.name,
+            "libpostal_size": str(lp_dest.stat().st_size),
+            "libpostal_sha256": schema.sha256_file(lp_dest),
+            "libpostal_data_version": lp_version,
         })
 
     stem = out_path.name.rsplit(".", 1)[0]
@@ -156,14 +170,15 @@ def write_timezone_areas(conn, region, boundaries, log=print):
 
 def build(region, categories, out_path, extract_paths, log=print, progress=None,
           cancelled=lambda: False, toolkit_version="", routing=None, raster_files=None, raster_info=None,
-          timezone_boundaries=None, geocoding=True):
+          timezone_boundaries=None, geocoding=True, libpostal=None):
     """Write the map database to out_path (replaced atomically). routing:
     (tiles tar, Valhalla version) to pair with it, or None; raster_files:
     rendered MBTiles files (raster_info: tiles_zooms, tiles_count);
     timezone_boundaries: the time zone boundaries (timezones.fetch_boundaries),
     or None for a map without them; geocoding: also extract addresses,
     streets, places and postal codes (addresses.extract, another pass over
-    the extracts). Returns the facts written to e39maps_meta."""
+    the extracts); libpostal: (base data .tar.gz, version) companion archive
+    to bundle with the map, or None. Returns the facts written to e39maps_meta."""
     categories = [c for c in schema.CATEGORIES if c in set(categories)]
     out_path = Path(out_path)
     out_path.parent.mkdir(parents=True, exist_ok=True)
@@ -274,7 +289,7 @@ def build(region, categories, out_path, extract_paths, log=print, progress=None,
                        "https://www.openstreetmap.org/copyright",
         # The companion files go beside the database first, so the database
         # never names files that aren't there.
-        **place_companions(out_path, routing, raster_files, raster_info, log),
+        **place_companions(out_path, routing, raster_files, raster_info, log, libpostal=libpostal),
     }
     conn.executemany("INSERT INTO e39maps_meta VALUES (?, ?)", meta.items())
     conn.commit()
@@ -289,6 +304,7 @@ def build(region, categories, out_path, extract_paths, log=print, progress=None,
     log(f"Wrote {out_path} ({out_path.stat().st_size / 1e6:.1f} MB): {total} POIs "
         f"in {time.monotonic() - started:.0f} s"
         + (f", with routing tiles {meta['routing_file']}" if "routing_file" in meta else ", no routing tiles")
+        + (f", libpostal {meta['libpostal_file']}" if "libpostal_file" in meta else "")
         + (f", {len(json.loads(meta['tiles_files']))} map tile file(s)" if "tiles_files" in meta else ""))
     for category, count in counts.items():
         log(f"  {schema.CATEGORIES[category]}: {count}")
