@@ -163,6 +163,14 @@ ROUTING_TILES_PATH = Path(os.environ.get(
     "DJANGO_ROUTING_TILES_PATH", MAP_DB_PATH.parent / "e39maps-routing.tar"))
 ROUTING_CACHE_MB = int(os.environ.get("DJANGO_ROUTING_CACHE_MB", "64"))
 
+# Address normalization (mapdata/libpostal.py): unpacked libpostal base
+# dictionary directory next to the map database (installed by e39maps-data
+# and e39maps-mapdb), or the .tar.gz archive beside MAP_DB_PATH in local dev.
+LIBPOSTAL_DATA_DIR = Path(os.environ.get(
+    "DJANGO_LIBPOSTAL_DATA_DIR", MAP_DB_PATH.parent / "libpostal"))
+LIBPOSTAL_ARCHIVE_PATH = Path(os.environ.get(
+    "DJANGO_LIBPOSTAL_ARCHIVE_PATH", MAP_DB_PATH.parent / "e39maps-libpostal.tar.gz"))
+
 # Map tiles (tiles/, /tiles/<z>/<x>/<y>.png): a pre-rendered MBTiles file
 # (with the map, later), else the on-device cache, else the upstream server.
 # DJANGO_TILE_UPSTREAM_URL="" = offline (MBTiles and cache only). OSM's tile

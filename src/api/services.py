@@ -189,6 +189,30 @@ GEOCODE_PRECISIONS = {
 }
 
 
+def _ensure_libpostal():
+    """Configure libpostal's base dictionaries from the map's companion data
+    (unpacked directory on the device, or archive beside MAP_DB_PATH in dev)."""
+    from pathlib import Path
+
+    from django.conf import settings
+
+    from mapdata import libpostal, schema
+
+    if libpostal.available():
+        return
+    data_dir = Path(settings.LIBPOSTAL_DATA_DIR)
+    if libpostal.configure(data_dir=data_dir):
+        log.info("libpostal base data loaded from %s", libpostal.data_dir())
+        return
+    for candidate in (
+        Path(settings.LIBPOSTAL_ARCHIVE_PATH),
+        Path(settings.MAP_DB_PATH).with_name(schema.libpostal_name_for(Path(settings.MAP_DB_PATH).name)),
+    ):
+        if candidate.is_file() and libpostal.configure(archive=candidate):
+            log.info("libpostal base data loaded from %s", candidate)
+            return
+
+
 def geocode_candidates(**query):
     """mapdata.geocode on the map database. Raises GeocodingUnavailable (no
     data in the map), DatabaseError / sqlite3.Error (no map database)."""
@@ -196,6 +220,7 @@ def geocode_candidates(**query):
 
     from mapdata import geocode
 
+    _ensure_libpostal()
     conn = connections["mapdata"]
     conn.ensure_connection()
     return geocode.geocode(conn.connection, **query)

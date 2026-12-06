@@ -248,8 +248,14 @@ def publish(db_path, repo_root, gh=None, log=print, progress=None, target=None, 
     entries = {"database": _file_entry(db_path)}
     tile_count = 0
     for c, path in pairs:
-        key = "routing" if c.kind == "routing" else f"tiles-{(tile_count := tile_count + 1):02d}"
+        if c.kind == "routing":
+            key = "routing"
+        elif c.kind == "libpostal":
+            key = "libpostal"
+        else:
+            key = f"tiles-{(tile_count := tile_count + 1):02d}"
         entries[key] = _file_entry(path, c.sha256)
+    lp = schema.libpostal_info(meta)
     notes = "\n".join([
         f"Map built {meta['built_at']} by the e39-rpi map toolkit ({meta.get('toolkit_version', '')}).",
         "",
@@ -259,6 +265,8 @@ def publish(db_path, repo_root, gh=None, log=print, progress=None, target=None, 
         f"- POIs: {meta['poi_count']} ({meta.get('categories', '')})",
         f"- Routing tiles: " + (f"Valhalla {routing['valhalla_version']}, "
                                 f"{int(routing['routing_size']) / 1e6:.0f} MB" if routing else "none"),
+        f"- Address normalizer: " + (f"libpostal base data {lp['libpostal_data_version']}, "
+                                     f"{int(lp['libpostal_size']) / 1e6:.1f} MB" if lp else "built-in"),
         f"- Offline map tiles (OSM style): " + (f"zooms {meta.get('tiles_zooms', '')}, {meta.get('tiles_count', '?')} tiles "
                                                  f"in {tile_count} file(s)" if tile_count else "none"),
         f"- OSM data: {meta.get('extracts', '')}",
@@ -291,6 +299,7 @@ def publish(db_path, repo_root, gh=None, log=print, progress=None, target=None, 
         "timezone": meta.get("timezone", ""),
         "poi_count": int(meta["poi_count"]),
         "valhalla_version": meta.get("valhalla_version"),
+        **({"libpostal_data_version": meta["libpostal_data_version"]} if "libpostal_data_version" in meta else {}),
         "files": entries,
     }
     text = json.dumps(manifest, indent=2) + "\n"

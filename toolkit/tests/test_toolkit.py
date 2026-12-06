@@ -303,6 +303,49 @@ class RasterCompanionTests(unittest.TestCase):
             push.paired_files(self.out, log=lambda *_: None)
 
 
+class LibpostalCompanionTests(unittest.TestCase):
+    """Libpostal base data archive travels with the map like the routing tiles."""
+
+    def setUp(self):
+        self.dir = Path(tempfile.mkdtemp())
+        (self.dir / "a.osm").write_text(OSM_A)
+        self.region = Region("Test", 45.4215, -75.6972, 100, ["a"])
+        self.out = self.dir / "out" / "e39maps-osm.sqlite"
+        self.archive = self.dir / "cache" / "libpostal_data.tar.gz"
+        self.archive.parent.mkdir()
+        self.archive.write_bytes(b"pretend libpostal base data" * 500)
+
+    def test_build_usb_and_image_carry_libpostal(self):
+        meta = build(self.region, ["fuel"], self.out, [self.dir / "a.osm"], log=lambda *_: None,
+                     libpostal=(self.archive, "v1.0.0"))
+        found = schema.companions(meta)
+        self.assertEqual([(c.kind, c.name, c.device_name) for c in found], [
+            ("libpostal", "e39maps-osm.libpostal.tar.gz", "e39maps-libpostal.tar.gz")])
+        self.assertEqual(meta["libpostal_data_version"], "v1.0.0")
+        self.assertEqual(len(schema.check_companions(schema.check(self.out), self.out.parent)), 1)
+
+        stick = self.dir / "stick"
+        stick.mkdir()
+        folder = push.copy_to_usb(self.out, stick, log=lambda *_: None)
+        self.assertEqual(sorted(p.name for p in folder.iterdir()), [
+            "e39maps-osm.libpostal.tar.gz", "e39maps-osm.sqlite"])
+
+        yocto = self.dir / "yocto"
+        (yocto / "scripts").mkdir(parents=True)
+        (yocto / "scripts" / "build.sh").write_text("")
+        data = push.yocto_data_dir(yocto)
+        data.mkdir(parents=True)
+        (data / "old.libpostal.tar.gz").write_text("stale")
+        push.update_image(self.out, yocto, "qemuarm64", build=False, log=lambda *_: None)
+        self.assertEqual(sorted(p.name for p in data.iterdir()), [
+            "e39maps-osm.libpostal.tar.gz", "e39maps-osm.sqlite"])
+
+        # Rebuilding without libpostal removes the stale archive.
+        meta = build(self.region, ["fuel"], self.out, [self.dir / "a.osm"], log=lambda *_: None, libpostal=None)
+        self.assertIsNone(schema.libpostal_info(meta))
+        self.assertFalse(self.out.with_name("e39maps-osm.libpostal.tar.gz").exists())
+
+
 class MBTilesWriterTests(unittest.TestCase):
 
     def test_files_stay_under_the_limit_and_resume(self):

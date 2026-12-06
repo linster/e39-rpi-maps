@@ -160,16 +160,21 @@ class ReleaseTests(unittest.TestCase):
         raster.write_bytes(os.urandom(5000))
         tiles = self.dir / "tiles2.tar"
         tiles.write_bytes(os.urandom(3000))
+        lp = self.dir / "lp.tar.gz"
+        lp.write_bytes(os.urandom(2000))
         db = self.dir / "local2" / "e39maps-osm.sqlite"
         build(Region("Test", 45.4215, -75.6972, 100, ["a"]), ["fuel"], db, [self.dir / "a.osm"],
-              log=lambda *_: None, routing=(tiles, "3.9.1"), raster_files=[raster],
+              log=lambda *_: None, routing=(tiles, "3.9.1"), libpostal=(lp, "v1.0.0"), raster_files=[raster],
               raster_info={"tiles_zooms": "6-13", "tiles_count": 7})
         manifest = release.publish(db, self.repo, gh=self.fake.client(), log=lambda *_: None, target="abc123")
-        self.assertEqual(sorted(manifest["files"]), ["database", "routing", "tiles-01"])
+        self.assertEqual(sorted(manifest["files"]), ["database", "libpostal", "routing", "tiles-01"])
+        self.assertEqual(manifest["libpostal_data_version"], "v1.0.0")
         self.assertIn("zooms 6-13, 7 tiles in 1 file(s)", self.fake.releases[manifest["tag"]]["body"])
+        self.assertIn("libpostal base data v1.0.0", self.fake.releases[manifest["tag"]]["body"])
         dest = self.dir / "fetched2"
         release.fetch(manifest, dest, gh=self.fake.client(), log=lambda *_: None)
         self.assertEqual((dest / "e39maps-osm.tiles-01.mbtiles").read_bytes(), raster.read_bytes())
+        self.assertEqual((dest / "e39maps-osm.libpostal.tar.gz").read_bytes(), lp.read_bytes())
 
     def test_publish_needs_the_commit_on_github(self):
         with self.assertRaisesRegex(release.ReleaseError, "push e39-rpi-maps first"):

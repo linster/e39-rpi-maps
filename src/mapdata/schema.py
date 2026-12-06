@@ -119,12 +119,41 @@ def tiles_name_for(db_name, index):
     return f"{stem}.tiles-{index:02d}.mbtiles"
 
 
+# Libpostal base dictionary data (address_expansions, numex, transliteration;
+# ~10 MB compressed, ~25 MB unpacked) travels with the map so query-time
+# normalization always uses the exact same dictionaries that built map_street.norm:
+#   libpostal_file          file name beside the database (toolkit output, USB)
+#   libpostal_size          bytes
+#   libpostal_sha256        hex digest
+#   libpostal_data_version  upstream data release (e.g. "v1.0.0")
+# On the device the archive is installed as e39maps-libpostal.tar.gz and
+# unpacked to libpostal/ next to the database.
+LIBPOSTAL_DATA_VERSION = "v1.0.0"
+LIBPOSTAL_DEVICE_NAME = "e39maps-libpostal.tar.gz"
+LIBPOSTAL_DEVICE_DIR = "libpostal"
+LIBPOSTAL_META = ("libpostal_file", "libpostal_size", "libpostal_sha256", "libpostal_data_version")
+
+
+def libpostal_name_for(db_name):
+    """The libpostal data archive's name beside a database:
+    e39maps-osm.sqlite -> e39maps-osm.libpostal.tar.gz."""
+    stem = db_name.rsplit(".", 1)[0] if "." in db_name else db_name
+    return f"{stem}.libpostal.tar.gz"
+
+
+def libpostal_info(meta):
+    """The libpostal facts of a map database, or None if it has none."""
+    if not all(k in meta for k in LIBPOSTAL_META):
+        return None
+    return {k: meta[k] for k in LIBPOSTAL_META}
+
+
 @dataclass(frozen=True)
 class Companion:
-    """A file that belongs to a map database: its routing tiles, or one of
-    its raster tile files. They're one map version: checked, copied and
-    installed together with the database."""
-    kind: str            # "routing" or "tiles"
+    """A file that belongs to a map database: its routing tiles, its libpostal
+    base dictionary archive, or one of its raster tile files. They're one map
+    version: checked, copied and installed together with the database."""
+    kind: str            # "routing", "libpostal" or "tiles"
     name: str            # beside the database (toolkit output, USB stick, release asset)
     size: int
     sha256: str
@@ -138,6 +167,10 @@ def companions(meta):
     if info:
         found.append(Companion("routing", info["routing_file"], int(info["routing_size"]),
                                info["routing_sha256"], ROUTING_DEVICE_NAME))
+    lp = libpostal_info(meta)
+    if lp:
+        found.append(Companion("libpostal", lp["libpostal_file"], int(lp["libpostal_size"]),
+                               lp["libpostal_sha256"], LIBPOSTAL_DEVICE_NAME))
     for i, f in enumerate(json.loads(meta.get("tiles_files") or "[]"), 1):
         found.append(Companion("tiles", f["name"], int(f["size"]), f["sha256"], TILES_DEVICE_PATTERN.format(i)))
     return found
