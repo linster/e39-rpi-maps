@@ -405,7 +405,7 @@ def normalize_place(name):
 def normalize_postcode(code):
     """Canadian postal codes as "K1P1J1" (or the area, "K1P"), US ZIP codes
     as 5 digits, else the folded text without spaces; None if empty."""
-    text = (code or "").strip().upper().replace(" ", "").replace("-", "")
+    text = "".join((code or "").upper().split()).replace("-", "")
     if not text:
         return None
     m = re.fullmatch(r"([A-Z]\d[A-Z])(\d[A-Z]\d)?", text)
